@@ -14,7 +14,6 @@ def make_row(**kwargs):
     row = {
         'period_start': '2025-04-07',
         'period_end': '2025-04-28',
-        'week_of_day': 'mon',
         'event_start': '12:30',
         'event_end': '13:00',
         'event': 'lunch',
@@ -105,26 +104,67 @@ class TestFormatEvents:
         assert len(grouped['event'].iloc[0]) == 2
 
 
-class TestSingleDayEvent:
-    def test_empty_week_of_day_is_a_single_day(self):
-        # 曜日が空の行は開始日の1日だけ (period_end は見ない)
+class TestWeekdayFromPeriodStart:
+    # week_of_day は入力不要．period_start の曜日で毎週くり返す
+    def test_weekday_is_taken_from_period_start(self):
+        # 2025-04-09 は水曜
+        df = event.generate_dates('2025-04-09', '2025-04-23')
+        assert df['date'].tolist() == ['2025-04-09', '2025-04-16', '2025-04-23']
+        assert df['week_of_day'].tolist() == ['wed', 'wed', 'wed']
+
+    def test_schedule_without_week_of_day_column(self):
+        df = event.generate_schedule(make_row())
+        assert 'week_of_day' not in make_row().columns
+        assert df['date'].tolist() == ['2025-04-07', '2025-04-14', '2025-04-21', '2025-04-28']
+        assert set(df['week_of_day']) == {'mon'}
+
+    def test_empty_week_of_day_uses_period_start(self):
         df = event.generate_schedule(make_row(week_of_day=np.nan, period_start='2025-04-10',
-                                              period_end='2025-07-10'))
+                                              period_end='2025-04-24'))
+        assert df['date'].tolist() == ['2025-04-10', '2025-04-17', '2025-04-24']
+
+    def test_filled_week_of_day_is_still_honored(self):
+        # 古い書式のファイル (曜日を書いたもの) もそのまま読める
+        df = event.generate_schedule(make_row(week_of_day='wed', period_start='2025-04-07',
+                                              period_end='2025-04-21'))
+        assert df['date'].tolist() == ['2025-04-09', '2025-04-16']
+
+
+class TestSingleDayEvent:
+    def test_same_start_and_end_is_a_single_day(self):
+        df = event.generate_schedule(make_row(period_start='2025-04-10', period_end='2025-04-10'))
         assert df['date'].tolist() == ['2025-04-10']
 
-    def test_empty_week_of_day_with_date_cell(self):
-        df = event.generate_schedule(make_row(week_of_day=np.nan,
-                                              period_start=pd.Timestamp('2025-04-10'),
+    def test_empty_period_end_is_a_single_day(self):
+        df = event.generate_schedule(make_row(period_start='2025-04-10', period_end=np.nan))
+        assert df['date'].tolist() == ['2025-04-10']
+
+    def test_single_day_with_date_cell(self):
+        df = event.generate_schedule(make_row(period_start=pd.Timestamp('2025-04-10'),
                                               period_end=pd.Timestamp('2025-04-10')))
         assert df['date'].tolist() == ['2025-04-10']
 
-    def test_no_event_start_is_an_all_day_event(self):
-        # 時刻のない予定は終日の予定 (メモ欄に描かれる)
+
+class TestAllDayEvent:
+    def test_no_start_and_end_is_an_all_day_event(self):
+        # 開始・終了の時刻が無い予定は終日の予定 (日付の下の丸の横に描かれる)
         grouped = event.format_events(
-            event.generate_schedule(make_row(week_of_day=np.nan, event_start=np.nan,
-                                             event_end=np.nan, event='入学式',
+            event.generate_schedule(make_row(event_start=np.nan, event_end=np.nan, event='入学式',
                                              period_start='2025-04-01', period_end='2025-04-01')))
         assert grouped['event'].iloc[0] == [{'event_start': None, 'event_end': None, 'event': '入学式'}]
+
+    def test_blank_string_times_are_all_day(self):
+        grouped = event.format_events(
+            event.generate_schedule(make_row(event_start=' ', event_end='', event='入学式',
+                                             period_start='2025-04-01', period_end='2025-04-01')))
+        assert grouped['event'].iloc[0][0]['event_start'] is None
+
+    def test_only_end_time_is_a_point_event(self):
+        # 終了時刻だけなら，その時刻の線1本
+        grouped = event.format_events(
+            event.generate_schedule(make_row(event_start=np.nan, event_end='13:00',
+                                             period_start='2025-04-07', period_end='2025-04-07')))
+        assert grouped['event'].iloc[0] == [{'event_start': '13:00', 'event_end': '13:00', 'event': 'lunch'}]
 
 
 class TestBundledTemplate:
@@ -135,3 +175,4 @@ class TestBundledTemplate:
         grouped = event.format_events(event.generate_schedule(df_input))
         assert len(grouped) > 0
         assert '2025-04-01' in grouped['date'].tolist()
+        assert 'week_of_day' not in df_input.columns

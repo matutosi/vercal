@@ -20,6 +20,7 @@ EVENT_BOX_WIDTH_RATIO = 0.83   # 予定の枠の幅
 EVENT_TEXT_LEFT_RATIO = 0.13   # 予定名の左端
 EVENT_TEXT_WIDTH_RATIO = 0.80  # 予定名の折り返し幅
 ALL_DAY_TEXT_LEFT_RATIO = 1.1  # 終日の予定の左端 (メモ欄の丸の間隔に対する割合)
+ALL_DAY_TEXT_BASELINE_RATIO = 0.35  # 丸の中心から終日の予定の文字のベースラインまで (字の大きさに対する割合)
 
 # --- データ作成系関数 ---
 def create_year_df(year, 
@@ -173,7 +174,9 @@ def draw_all_day_event(c, schedule, left, right, top, h_year_month, h_wday_day, 
     max_lines = max(1, circle_no - line_no)
     lines = wrap_text(schedule, c._fontname, font_size_hour, right - x, max_lines)
     for i, line in enumerate(lines):
-        c.drawString(x, top_memo - circle_distance * (line_no + i) - font_size_hour, line)
+        # 丸の中心の高さに文字の中央をそろえる (字面の高さを字の大きさの約 0.7 とみる)
+        circle_y = top_memo - circle_distance * (line_no + i + 0.5)
+        c.drawString(x, circle_y - font_size_hour * ALL_DAY_TEXT_BASELINE_RATIO, line)
     return line_no + len(lines)
 
 # --- ブロック描画の統合 ---

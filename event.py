@@ -32,14 +32,15 @@ def generate_schedule(input_df):
     for _, row in input_df.iterrows():
         dates_df = generate_dates(
             row['period_start'],
-            row['period_end'],
-            row['week_of_day'],
+            row.get('period_end'),
+            row.get('week_of_day'),
             row['event_start'],
             row['event_end'],
             row['event'],
         )
-        if isinstance(row['except'], str):
-            except_list = row['except'].split(';')
+        except_cell = row.get('except')
+        if isinstance(except_cell, str):
+            except_list = except_cell.split(';')
         else:
             except_list = []
         except_dates = [to_date_str(date.strip()) for date in except_list]
@@ -47,34 +48,48 @@ def generate_schedule(input_df):
         results.append(dates_df)
     return pd.concat(results, ignore_index=True)
 
-def generate_dates(period_start, period_end, week_of_day, event_start, event_end, event):
+WEEK_OF_DAY_MAP = {'mon': 0, 'tue': 1, 'wed': 2, 'thu': 3, 'fri': 4, 'sat': 5, 'sun': 6}
+WEEK_OF_DAY_ABBR = {v: k for k, v in WEEK_OF_DAY_MAP.items()}
+
+def is_empty(value):
+    """空のセル (None・NaN・空文字) か"""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ''
+    return bool(pd.isna(value))
+
+def generate_dates(period_start, period_end=None, week_of_day=None,
+                   event_start=None, event_end=None, event=None):
     """
     generate dates within input period
+    曜日は period_start から求め，period_end まで毎週くり返す．
+    period_end が空 (か period_start と同じ) なら period_start の1日だけ．
+    week_of_day は入力不要．書いてあれば (古い書式のファイル) その曜日を使う．
     """
-    week_of_day_map = {'mon': 0, 'tue': 1, 'wed': 2, 'thu': 3, 'fri': 4, 'sat': 5, 'sun': 6}
     start_date = datetime.strptime(to_date_str(period_start), '%Y-%m-%d').date()
-    end_date = datetime.strptime(to_date_str(period_end), '%Y-%m-%d').date()
-    if pd.isna(week_of_day):
-        # 曜日が空の行は単発の予定として，開始日の1日だけに置く
+    if is_empty(period_end):
         end_date = start_date
-        current_date = start_date
-        step = timedelta(days=1)
     else:
-        target_weekday = week_of_day_map[week_of_day.lower()]
-        days_until_target_weekday = (target_weekday - start_date.weekday()) % 7
-        current_date = start_date + timedelta(days=days_until_target_weekday)
-        step = timedelta(days=7)
+        end_date = datetime.strptime(to_date_str(period_end), '%Y-%m-%d').date()
+    if is_empty(week_of_day):
+        target_weekday = start_date.weekday()
+    else:
+        target_weekday = WEEK_OF_DAY_MAP[week_of_day.strip().lower()]
+    days_until_target_weekday = (target_weekday - start_date.weekday()) % 7
+    current_date = start_date + timedelta(days=days_until_target_weekday)
+    step = timedelta(days=7)
     dates = []
     while current_date <= end_date:
         dates.append({
             'date': current_date.strftime('%Y-%m-%d'),
-            'week_of_day': week_of_day,
+            'week_of_day': WEEK_OF_DAY_ABBR[target_weekday],
             'event_start': event_start,
             'event_end': event_end,
             'event': event,
         })
         current_date += step
-    return pd.DataFrame(dates)
+    return pd.DataFrame(dates, columns=['date', 'week_of_day', 'event_start', 'event_end', 'event'])
 
 def exclude_dates(df, except_dates):
     """
@@ -98,10 +113,16 @@ def create_event_dict(row):
     """
     create event dict from dataframe row
     """
-    if pd.isna(row['event_start']):
-        # 開始時刻がないものは終日の予定 (時間軸に置けないのでメモ欄へ描く)
+    start_empty = is_empty(row['event_start'])
+    end_empty = is_empty(row['event_end'])
+    if start_empty and end_empty:
+        # 開始・終了の時刻がどちらも無いものは終日の予定 (日付の下のメモ欄の丸の横に描く)
         return {'event_start': None, 'event_end': None, 'event': row['event']}
+    if start_empty:
+        # 終了時刻だけのときは，その時刻の線1本で描く
+        event_end = to_time_str(row['event_end'])
+        return {'event_start': event_end, 'event_end': event_end, 'event': row['event']}
     event_start = to_time_str(row['event_start'])
     # 終了時刻がないときは開始時刻と同じにする (線1本で描かれる)
-    event_end = event_start if pd.isna(row['event_end']) else to_time_str(row['event_end'])
+    event_end = event_start if end_empty else to_time_str(row['event_end'])
     return {'event_start': event_start, 'event_end': event_end, 'event': row['event']}
