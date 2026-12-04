@@ -68,8 +68,13 @@ Forma of Excel file
 - except      : 除外年月日
   複数のときは，";"(半角のセミコロン)で区切る
 
-A `week_of_day` column (mon, tue, ...) in older files is still accepted.
-以前の書式の `week_of_day` 列 (mon, tue, ...) があれば，その曜日を使う．
+A `week_of_day` column in older files is still accepted.  
+Write one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun` (case-insensitive); the event starts on the first such day on or after `period_start`.  
+Note: in older files, an empty `week_of_day` meant a single day event. It now repeats every week until `period_end`, so set `period_end` to the same date as `period_start` (or leave it empty) for a single day event.  
+
+以前の書式の `week_of_day` 列があれば，その曜日を使う．  
+書ける値は `mon`・`tue`・`wed`・`thu`・`fri`・`sat`・`sun` のいずれかで，大文字・小文字は問わない．period_start 以降で最初のその曜日から始まる．  
+注意: 以前の書式では，`week_of_day` が空の行は単発の予定だった．今は period_end まで毎週くり返すので，単発にするときは period_end を period_start と同じ日にする (または空にする)．  
 
 ### Create calendar カレンダーの作成
 
